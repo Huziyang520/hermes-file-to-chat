@@ -18,7 +18,7 @@
 import { host } from '@hermes/plugin-sdk'
 
 const ID = 'file-to-chat'
-const VERSION = '0.2.1'
+const VERSION = '0.2.2'
 const ROW_CLASS = 'group/row'
 const BUTTON_ID = 'file-to-chat-at'
 const STYLE_ID = 'file-to-chat-style'
@@ -124,20 +124,18 @@ async function addToChat(path, isFolder) {
   const value = relativeTo(path, host.state.cwd.get())
   const ref = `@${isFolder ? 'folder' : 'file'}:${quoteRef(value)}`
 
-  let ok = false
-
   try {
     // 'inline' appends on the current line (a single space when the draft has
     // text); 'block' would insert a blank line first — a visible extra row in
     // an otherwise empty composer.
-    ok = await host.composer.insertText(null, ref, { mode: 'inline' })
-  } catch {
-    ok = false
+    return await host.composer.insertText(null, ref, { mode: 'inline' })
+  } catch (error) {
+    // No toast: the composer either takes the chip or it doesn't, and the
+    // missing chip is the whole signal. Console keeps it diagnosable.
+    console.warn('[file-to-chat] insert failed', error)
+
+    return false
   }
-
-  host.notify({ kind: ok ? 'info' : 'error', message: ok ? tr('added') : tr('noComposer') })
-
-  return ok
 }
 
 // ---------------------------------------------------------------------------
@@ -435,22 +433,16 @@ export default {
 
     ctx.i18n.register({
       en: {
-        added: 'Added to chat',
         buttonTip: 'Add to chat',
-        menu: 'Add to chat',
-        noComposer: 'No open chat input to add to'
+        menu: 'Add to chat'
       },
       ja: {
-        added: 'チャットに追加しました',
         buttonTip: 'チャットに追加',
-        menu: 'チャットに追加',
-        noComposer: '追加できるチャット入力欄がありません'
+        menu: 'チャットに追加'
       },
       zh: {
-        added: '已添加到对话',
         buttonTip: '添加到对话',
-        menu: '添加到对话',
-        noComposer: '没有可用的对话输入框'
+        menu: '添加到对话'
       }
     })
 

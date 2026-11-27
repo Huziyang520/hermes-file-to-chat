@@ -1,6 +1,6 @@
 # file-to-chat
 
-Hermes 桌面端插件（desktop plugin）：把侧边栏文件树里的文件或文件夹加到当前对话。版本 0.2.1。
+Hermes 桌面端插件（desktop plugin）：把侧边栏文件树里的文件或文件夹加到当前对话。版本 0.2.2。
 
 两个入口，行为一致 —— 在输入框插入 `@file:` / `@folder:` 引用芯片，和把该行拖进输入框得到的东西相同：
 
@@ -23,4 +23,4 @@ Windows 默认是 `%LOCALAPPDATA%\hermes\desktop-plugins\file-to-chat\plugin.js`
 
 ## 依赖
 
-Hermes 桌面端插件 SDK（`@hermes/plugin-sdk`）的 `host.composer.insertText` 与 `host.notify`，无其他依赖。
+Hermes 桌面端插件 SDK（`@hermes/plugin-sdk`）的 `host.composer.insertText`，无其他依赖。
