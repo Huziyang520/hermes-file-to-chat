@@ -13,12 +13,15 @@
  * `aria-expanded`. Context menus are Radix portals tagged
  * `data-slot="context-menu-content"`; a menu item is cloned from the menu's own
  * first item so styling and hover states stay the app's.
+ *
+ * The chip goes out over the app's refs bus (`hermes:composer-insert-refs`), not
+ * the SDK's `insertText`, because only that path inserts at the caret.
  */
 
 import { host } from '@hermes/plugin-sdk'
 
 const ID = 'file-to-chat'
-const VERSION = '0.2.2'
+const VERSION = '0.2.3'
 const ROW_CLASS = 'group/row'
 const BUTTON_ID = 'file-to-chat-at'
 const STYLE_ID = 'file-to-chat-style'
@@ -29,6 +32,11 @@ const MENU_WINDOW_MS = 2000
 const MENU_CONTENT = '[data-slot="context-menu-content"]'
 const MENU_ITEM = '[data-slot="context-menu-item"]'
 const MENU_SEPARATOR = '[data-slot="context-menu-separator"]'
+/** Chat surfaces carry their composer address here (`main`, `tile:<id>`). */
+const COMPOSER_SURFACE = '[data-composer-target]'
+/** The app's own "insert a chip" bus (composer/focus.ts); it inserts at the
+ *  caret, where the SDK's `insertText` only appends. */
+const INSERT_REFS_EVENT = 'hermes:composer-insert-refs'
 
 const CSS = `
 #${BUTTON_ID} {
@@ -123,15 +131,29 @@ function quoteRef(value) {
 async function addToChat(path, isFolder) {
   const value = relativeTo(path, host.state.cwd.get())
   const ref = `@${isFolder ? 'folder' : 'file'}:${quoteRef(value)}`
+  const target = resolveComposerTarget()
+
+  // The refs bus is the app's own chip-insertion path: it drops the chip at the
+  // caret (or appends when the caret is outside the editor), where the SDK's
+  // `insertText` can only append to the end of the draft.
+  if (target) {
+    const send = () =>
+      window.dispatchEvent(new CustomEvent(INSERT_REFS_EVENT, { detail: { refs: [ref], target } }))
+
+    // Same deferral the app's own bus does, so a closing menu cannot move the
+    // caret out from under the insertion.
+    if (api) {
+      api.setTimeout(send, 0)
+    } else {
+      send()
+    }
+
+    return true
+  }
 
   try {
-    // 'inline' appends on the current line (a single space when the draft has
-    // text); 'block' would insert a blank line first — a visible extra row in
-    // an otherwise empty composer.
     return await host.composer.insertText(null, ref, { mode: 'inline' })
   } catch (error) {
-    // No toast: the composer either takes the chip or it doesn't, and the
-    // missing chip is the whole signal. Console keeps it diagnosable.
     console.warn('[file-to-chat] insert failed', error)
 
     return false
@@ -162,6 +184,73 @@ function rowFor(node) {
 }
 
 const isFolderRow = row => row.hasAttribute('aria-expanded')
+
+// ---------------------------------------------------------------------------
+// which composer gets the chip
+//
+// The refs bus needs the address of the surface it should land in (`main` or
+// `tile:<id>`); the app resolves `'active'` from its own focus bookkeeping,
+// which a plugin cannot read. Same signal, read from the DOM: the composer the
+// user was last in, else the one on screen.
+// ---------------------------------------------------------------------------
+
+let lastComposerTarget = null
+
+function composerTargetOf(node) {
+  const el = node instanceof Element ? node.closest(COMPOSER_SURFACE) : null
+
+  return el ? el.getAttribute('data-composer-target') || null : null
+}
+
+function surfaceShown(el) {
+  if (el.closest('[data-pane-hidden]')) {
+    return false
+  }
+
+  const rect = el.getBoundingClientRect()
+
+  return rect.width > 0 && rect.height > 0
+}
+
+function targetReachable(target) {
+  for (const el of document.querySelectorAll(COMPOSER_SURFACE)) {
+    if (el.getAttribute('data-composer-target') === target && surfaceShown(el)) {
+      return true
+    }
+  }
+
+  return false
+}
+
+function resolveComposerTarget() {
+  const focused = composerTargetOf(document.activeElement)
+
+  if (focused && targetReachable(focused)) {
+    return focused
+  }
+
+  if (lastComposerTarget && targetReachable(lastComposerTarget)) {
+    return lastComposerTarget
+  }
+
+  for (const el of document.querySelectorAll(COMPOSER_SURFACE)) {
+    const target = el.getAttribute('data-composer-target')
+
+    if (target && surfaceShown(el)) {
+      return target
+    }
+  }
+
+  return null
+}
+
+function onFocusIn(event) {
+  const target = composerTargetOf(event.target)
+
+  if (target) {
+    lastComposerTarget = target
+  }
+}
 
 // ---------------------------------------------------------------------------
 // hover "@" button (its own overlay: never injected into React's row markup)
@@ -461,6 +550,7 @@ export default {
     ctx.addEventListener(document, 'pointerover', onPointerOver, true)
     ctx.addEventListener(document, 'pointerout', onPointerOut, true)
     ctx.addEventListener(document, 'contextmenu', onContextMenu, true)
+    ctx.addEventListener(document, 'focusin', onFocusIn, true)
     ctx.addEventListener(window, 'scroll', onScroll, true)
     ctx.addEventListener(window, 'resize', hide)
     ctx.addEventListener(window, 'blur', hide)
@@ -486,6 +576,7 @@ export default {
       button = null
       currentRow = null
       pending = null
+      lastComposerTarget = null
 
       const style = document.getElementById(STYLE_ID)
 
